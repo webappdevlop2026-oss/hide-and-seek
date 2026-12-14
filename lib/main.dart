@@ -155,7 +155,16 @@ class _PlayState extends State<Play>
       ready = false,
       drawing = false,
       failed = false;
-  int layout = 0, coins = 250, skin = 0, wins = 0;
+  int layout = 2, coins = 250, skin = 0, wins = 0;
+  int difficulty = 1, sensitivity = 1, totalKites = 0;
+  bool quick = false, eco = false;
+  static const levels = ['Easy', 'Classic', 'Expert'];
+  static const speeds = ['Slow', 'Normal', 'Fast'];
+  void rotate(Round g, Offset delta) {
+    final factor = [.005, .008, .011][sensitivity];
+    g.look(delta.dx * factor, delta.dy * factor * .57);
+  }
+
   Set<int> owned = {0};
   String panel = '';
   double last = 0, tick = 0, waiting = 0;
@@ -186,6 +195,11 @@ class _PlayState extends State<Play>
         effects = data['fx'];
         music = data['music'];
         layout = data['layout'];
+        quick = data['quick'] ?? false;
+        difficulty = data['difficulty'] ?? 1;
+        totalKites = data['kites'] ?? 0;
+        sensitivity = data['sensitivity'] ?? 1;
+        eco = data['eco'] ?? false;
       });
     } catch (_) {}
   }
@@ -201,6 +215,11 @@ class _PlayState extends State<Play>
         'fx': effects,
         'music': music,
         'layout': layout,
+        'quick': quick,
+        'difficulty': difficulty,
+        'sensitivity': sensitivity,
+        'kites': totalKites,
+        'eco': eco,
       }),
     ),
   );
@@ -253,7 +272,12 @@ class _PlayState extends State<Play>
       clear();
       panel = '';
       settled = null;
-      game = Round(seeking: seeking, layout: layout);
+      game = Round(
+        seeking: seeking,
+        layout: layout,
+        quick: quick,
+        difficulty: difficulty,
+      );
       ready = false;
       failed = false;
       waiting = 0;
@@ -314,6 +338,8 @@ class _PlayState extends State<Play>
           key == LogicalKeyboardKey.keyC)
         g.toggle();
       if (key == LogicalKeyboardKey.keyJ) g.jump();
+      if (key == LogicalKeyboardKey.keyV) g.camera();
+      if (key == LogicalKeyboardKey.keyQ) g.power();
     }
     return true;
   }
@@ -333,7 +359,7 @@ class _PlayState extends State<Play>
       return;
     }
     tick += delta;
-    if (tick < 1 / 45) return;
+    if (tick < (eco ? 1 / 31 : 1 / 61)) return;
     final dt = tick;
     tick = 0;
     if (!ready) {
@@ -376,6 +402,7 @@ class _PlayState extends State<Play>
     if (settled == g) return;
     settled = g;
     coins += g.reward;
+    totalKites += g.collected;
     if (g.won == true) wins++;
     save();
     clear();
@@ -390,9 +417,14 @@ class _PlayState extends State<Play>
       if (!ready) {
         obj['map'] = g.board.data.join();
         obj['day'] = day;
+        obj['eco'] = eco;
       }
       obj['music'] = music && ready;
       obj['color'] = colors[skin];
+      if (effects &&
+          g.sounds.any((f) => ['kite', 'tag', 'dash', 'alert'].contains(f))) {
+        unawaited(HapticFeedback.lightImpact());
+      }
       obj['fx'] = effects ? g.sounds.toList() : [];
       g.sounds.clear();
       final ok = await drawLane(jsonEncode(obj));
@@ -465,7 +497,7 @@ class _PlayState extends State<Play>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            caption('Chandan', 21),
+            caption('Chandan', 20),
             caption('Lv. ${1 + wins ~/ 3}', 15),
           ],
         ),
@@ -539,12 +571,28 @@ class _PlayState extends State<Play>
       ),
     ),
     centered(
+      317,
+      actionButton(
+        quick ? 'RUSH  •  60s' : 'CLASSIC  •  2m',
+        Icons.bolt_rounded,
+        () {
+          setState(() => quick = !quick);
+          save();
+        },
+        color: quick ? coral : navy,
+        w: 200,
+        h: 39,
+        text: 17,
+        edge: gold,
+      ),
+    ),
+    centered(
       368,
       actionButton(
         mapNames[layout],
         day ? Icons.wb_sunny_rounded : Icons.nights_stay_rounded,
         () => setState(() => panel = 'options'),
-        w: 196,
+        w: 200,
         h: 42,
         text: 18,
       ),
@@ -555,16 +603,37 @@ class _PlayState extends State<Play>
   ];
   Widget options() => cover('Game settings', [
     line([
-      for (int i = 0; i < 2; i++)
+      for (int i = 0; i < mapNames.length; i++)
         actionButton(
           mapNames[i],
-          Icons.location_on_rounded,
+          i == 2 ? Icons.festival_rounded : Icons.location_on_rounded,
           () {
             setState(() => layout = i);
             save();
           },
+          w: 178,
+          h: 47,
           color: layout == i ? mint : navy,
-          w: 190,
+          text: 18,
+        ),
+    ]),
+    line([
+      for (int i = 0; i < levels.length; i++)
+        actionButton(
+          levels[i],
+          i == 0
+              ? Icons.spa_rounded
+              : i == 1
+              ? Icons.sports_esports
+              : Icons.local_fire_department,
+          () {
+            setState(() => difficulty = i);
+            save();
+          },
+          w: 178,
+          h: 47,
+          color: difficulty == i ? coral : navy,
+          text: 18,
         ),
     ]),
     line([
@@ -575,7 +644,9 @@ class _PlayState extends State<Play>
           setState(() => day = !day);
           save();
         },
-        w: 123,
+        w: 130,
+        h: 45,
+        text: 17,
       ),
       actionButton(
         'Music',
@@ -584,8 +655,10 @@ class _PlayState extends State<Play>
           setState(() => music = !music);
           save();
         },
-        w: 125,
+        w: 130,
+        h: 45,
         color: music ? mint : navy,
+        text: 17,
       ),
       actionButton(
         'Sound',
@@ -594,26 +667,55 @@ class _PlayState extends State<Play>
           setState(() => effects = !effects);
           save();
         },
-        w: 125,
+        w: 130,
+        h: 45,
         color: effects ? mint : navy,
+        text: 17,
+      ),
+      actionButton(
+        eco ? 'Eco' : 'HD',
+        eco ? Icons.battery_saver : Icons.high_quality,
+        () {
+          setState(() => eco = !eco);
+          save();
+        },
+        w: 130,
+        h: 45,
+        text: 17,
       ),
     ]),
     line([
       actionButton(
+        'Turn: ${speeds[sensitivity]}',
+        Icons.swipe,
+        () {
+          setState(() => sensitivity = (sensitivity + 1) % 3);
+          save();
+        },
+        w: 178,
+        h: 46,
+        text: 17,
+      ),
+      actionButton(
         'Outfits',
         Icons.checkroom,
         () => setState(() => panel = 'style'),
-        w: 190,
+        w: 178,
+        h: 46,
+        text: 17,
       ),
       actionButton(
         'How to play',
         Icons.help,
         () => setState(() => panel = 'help'),
-        w: 190,
+        w: 178,
+        h: 46,
+        text: 17,
       ),
     ]),
+    caption('$wins wins   •   $totalKites kites   •   $coins coins', 17),
     actionButton('DONE', Icons.check, back, color: gold),
-  ]);
+  ], width: 630);
   Widget wardrobe() => cover('Outfits  •  $coins coins', [
     for (int i = 0; i < 4; i++)
       line([
@@ -643,24 +745,28 @@ class _PlayState extends State<Play>
           h: 46,
         ),
       ]),
-    caption('Win a round to earn 50 coins.', 16),
+    caption('Win 50 coins, or 75 on Expert. Each kite adds 10.', 16),
     actionButton('DONE', Icons.check, back, color: gold),
   ]);
   Widget help() => cover('How to play', [
     caption(
-      'Hide for 20 seconds, then stay out of sight for 2 minutes. Crouch near cover and use PEEK to look around.',
+      'Tap the mode above PLAY to switch between a 2-minute round and a 60-second Rush.',
       18,
     ),
     caption(
-      'As seeker, follow the glowing footprints. Face a nearby hider and tap TAG to catch them. Find all four!',
+      'Hider  •  Hide before the chase starts. Crouch, PEEK above cover, or DASH forward to escape.',
       18,
     ),
     caption(
-      'Drag the screen to look around. Hold the running button to sprint. Release it to recover stamina.',
+      'Seeker  •  SEARCH shows footprints. RADAR shows the four hiders for 4 seconds. Get close and TAG each one.',
       18,
     ),
     caption(
-      'PC  •  WASD move   •   Arrows turn   •   Shift run\nSpace action   •   J jump   •   E crouch or light   •   P pause',
+      'Collect kites for 10 coins each. Swipe to aim. Tap the camera to switch views. Hold the runner to sprint.',
+      18,
+    ),
+    caption(
+      'WASD move • Arrows turn • Shift sprint • J jump\nSpace action • E light/crouch • V camera • Q power • P pause',
       16,
       mint,
     ),
@@ -728,7 +834,8 @@ class _PlayState extends State<Play>
 
   void drag(Offset o) {
     final delta = o - const Offset(75.5, 75.5);
-    stick = delta / math.max(45, delta.distance);
+    final r = delta.distance;
+    stick = r < 6 ? Offset.zero : delta / r * ((r - 6) / 41).clamp(0.0, 1.0);
   }
 
   Widget roundKey(
@@ -769,8 +876,7 @@ class _PlayState extends State<Play>
         child: Listener(
           behavior: HitTestBehavior.opaque,
           onPointerMove: (e) {
-            if (e.down && !g.frozen && g.active)
-              g.yaw += e.localDelta.dx * .008;
+            if (e.down && !g.frozen && g.active) rotate(g, e.localDelta);
           },
         ),
       ),
@@ -780,6 +886,54 @@ class _PlayState extends State<Play>
           17,
           CustomPaint(size: const Size.square(126), painter: Radar(g)),
         ),
+      if (!g.frozen) ...[
+        place(
+          151,
+          18,
+          bar(
+            line([
+              const Icon(Icons.diamond_rounded, color: gold, size: 21),
+              caption('${g.collected}/5', 18),
+            ]),
+            pad: 9,
+          ),
+        ),
+        place(
+          158,
+          70,
+          roundKey(
+            g.firstPerson
+                ? Icons.videocam_rounded
+                : Icons.switch_camera_rounded,
+            g.camera,
+            d: 57,
+            on: g.firstPerson,
+          ),
+        ),
+        if (g.radarActive)
+          place(
+            14,
+            151,
+            bar(
+              caption('RADAR  ${g.powerTimer.ceil()}s', 15),
+              color: const Color(0xff04877e),
+            ),
+          ),
+        if (g.alert > 0)
+          const Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    radius: .74,
+                    colors: [Colors.transparent, Color(0x75ff3d27)],
+                    stops: [.49, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
       centered(
         11,
         bar(
@@ -838,7 +992,15 @@ class _PlayState extends State<Play>
         ),
         centered(182, caption('They are hiding!', 36)),
         centered(236, caption(timer, 64, gold)),
-        centered(321, caption('Find all four players in 2 minutes.', 20)),
+        centered(
+          321,
+          caption(
+            g.quick
+                ? 'Find all four players in 60 seconds.'
+                : 'Find all four players in 2 minutes.',
+            20,
+          ),
+        ),
         centered(
           386,
           actionButton(
@@ -891,6 +1053,23 @@ class _PlayState extends State<Play>
             w: 175,
             h: 60,
             text: 23,
+          ),
+        ),
+        place(
+          611,
+          338,
+          actionButton(
+            g.powerDelay > 0
+                ? '${g.powerDelay.ceil()}s'
+                : g.seeking
+                ? 'RADAR'
+                : 'DASH',
+            g.seeking ? Icons.radar_rounded : Icons.bolt_rounded,
+            g.power,
+            color: g.powerDelay > 0 ? navy : mint,
+            w: 131,
+            h: 54,
+            text: 19,
           ),
         ),
         place(666, 429, roundKey(Icons.arrow_upward_rounded, g.jump, d: 67)),
@@ -970,6 +1149,10 @@ class _PlayState extends State<Play>
               const Icon(Icons.stars_rounded, color: gold, size: 31),
               caption('+${g.reward} coins', 23, gold),
             ]),
+            caption(
+              '${g.collected}/5 kites   •   ${levels[g.difficulty]}   •   ${g.quick ? "Rush" : "Classic"}',
+              16,
+            ),
             line([
               actionButton('Home', Icons.home, home),
               actionButton('Play again', Icons.replay, start, color: gold),
@@ -1040,7 +1223,7 @@ class _PlayState extends State<Play>
                                     behavior: HitTestBehavior.opaque,
                                     onPointerMove: (e) {
                                       if (e.down && g.active && !g.frozen)
-                                        g.yaw += e.localDelta.dx * .008;
+                                        rotate(g, e.localDelta);
                                     },
                                   ),
                                 ),
@@ -1117,7 +1300,7 @@ class Radar extends CustomPainter {
     c.drawColor(const Color(0xff3c4773), BlendMode.srcOver);
     c.translate(r, r);
     c.rotate(-g.yaw);
-    c.scale(7.6);
+    c.scale(g.radarActive ? 2.35 : 7.6);
     c.translate(-g.me.x, -g.me.z);
     final paint = Paint();
     for (int i = 0; i < g.board.data.length; i++) {
@@ -1125,13 +1308,27 @@ class Radar extends CustomPainter {
       if (char == '.') continue;
       paint.color = switch (char) {
         'T' || 'H' => const Color(0xff409276),
-        'C' => const Color(0xffdf9954),
+        'C' || 'B' => const Color(0xffdf9954),
         _ => const Color(0xff988398),
       };
       c.drawRect(
         Rect.fromLTWH(i % size - .49, i ~/ size - .49, .98, .98),
         paint,
       );
+    }
+    if (g.radarActive) {
+      for (final k in g.free) {
+        c.drawCircle(Offset(k.x, k.z), 1.76, paint..color = Colors.white);
+        c.drawCircle(Offset(k.x, k.z), 1.32, paint..color = coral);
+      }
+    } else {
+      for (final i in g.kites) {
+        c.drawCircle(
+          Offset((i % size).toDouble(), (i ~/ size).toDouble()),
+          .48,
+          paint..color = gold,
+        );
+      }
     }
     for (int i in g.prints)
       c.drawCircle(
@@ -1163,6 +1360,7 @@ class Radar extends CustomPainter {
       ..lineTo(0, 5)
       ..lineTo(-8, 8)
       ..close();
+    if (g.radarActive) c.scale(.55);
     c.drawPath(
       arrow,
       paint

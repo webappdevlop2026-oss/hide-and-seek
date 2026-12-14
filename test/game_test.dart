@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lukochuri/game.dart';
 
 void main() {
-  for (int level = 0; level < 2; level++) {
+  for (int level = 0; level < mapNames.length; level++) {
     test('layout $level has connected rooms and safe spawns', () {
       final g = Round(seeking: true, layout: level, seed: 2);
       for (final k in g.kids) {

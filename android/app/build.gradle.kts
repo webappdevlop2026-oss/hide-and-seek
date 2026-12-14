@@ -19,8 +19,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "in.chandandas.lukochuri"
+        applicationId = "in.chandandas.lukochuri.plus"
+        // Let a demo signed on a build machine coexist with a local build.
+        val preview = project.hasProperty("previewApk")
+        if (preview) applicationIdSuffix = ".preview"
+        manifestPlaceholders["gameLabel"] = if (preview) "Lukochuri Plus Test" else "Lukochuri Plus"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

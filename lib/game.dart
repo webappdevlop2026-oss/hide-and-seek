@@ -2,7 +2,7 @@ import 'dart:collection';
 import 'dart:math' as math;
 
 const size = 25;
-const mapNames = ['Mango Lane', 'Kite Square'];
+const mapNames = ['Mango Lane', 'Kite Square', 'Lantern Mela'];
 const int hideTime = 20, huntTime = 120;
 
 class Board {
@@ -36,7 +36,44 @@ class Board {
       block(x + 1, z + 2, 1, 1, 'C');
     }
 
-    if (mode == 0) {
+    if (mode == 2) {
+      // The fair has a central avenue, three rooms with side paths and market stalls.
+      shop(2, 2, true);
+      shop(18, 2, true);
+      shop(2, 16, false);
+      for (final (x, z, w, d, t) in [
+        (9, 3, 2, 1, 'B'),
+        (14, 3, 2, 1, 'B'),
+        (12, 5, 1, 2, 'H'),
+        (2, 8, 3, 1, 'C'),
+        (7, 7, 2, 1, 'H'),
+        (16, 7, 2, 1, 'H'),
+        (20, 8, 2, 1, 'C'),
+        (4, 11, 2, 1, 'B'),
+        (8, 10, 1, 2, 'R'),
+        (10, 9, 1, 1, 'T'),
+        (14, 9, 1, 1, 'T'),
+        (16, 11, 2, 1, 'B'),
+        (20, 11, 2, 1, 'B'),
+        (1, 13, 2, 1, 'H'),
+        (6, 13, 2, 1, 'C'),
+        (10, 14, 1, 2, 'H'),
+        (14, 14, 1, 2, 'H'),
+        (18, 14, 1, 2, 'R'),
+        (21, 14, 2, 1, 'C'),
+        (8, 17, 2, 1, 'B'),
+        (15, 17, 2, 1, 'B'),
+        (19, 17, 2, 2, 'T'),
+        (22, 18, 1, 2, 'H'),
+        (9, 19, 1, 2, 'C'),
+        (16, 20, 2, 1, 'C'),
+        (20, 21, 2, 1, 'B'),
+        (12, 22, 2, 1, 'H'),
+        (6, 22, 2, 1, 'T'),
+      ]) {
+        block(x, z, w, d, t);
+      }
+    } else if (mode == 0) {
       shop(3, 3, true);
       shop(17, 3, true);
       shop(3, 16, false);
@@ -227,17 +264,57 @@ class Round {
   List<int> prints = [];
   int lastSeen = -1;
   double chase = 0;
+  double get pace => [.79, 1.0, 1.17][difficulty];
   bool get counting => hide > 0;
   bool get frozen => counting && seeking;
   bool get active => !paused && won == null;
-  int get reward => won == true
-      ? 50
-      : seeking
-      ? caught * 5
-      : 0;
-  Round({required this.seeking, int layout = 0, int? seed})
-    : board = Board(layout),
-      rng = math.Random(seed) {
+  final bool quick;
+  final int difficulty;
+  final List<int> kites = [];
+  static const maxKites = 5;
+  int get collected => maxKites - kites.length;
+  bool firstPerson = false;
+  double pitch = 0, powerTimer = 0, powerDelay = 0;
+  bool get radarActive => seeking && powerTimer > 0;
+  bool get dashing => !seeking && powerTimer > 0;
+  int get reward =>
+      10 * collected +
+      (won == true ? (difficulty == 2 ? 75 : 50) : (seeking ? caught * 5 : 0));
+  Round({
+    required this.seeking,
+    int layout = 0,
+    int? seed,
+    this.quick = false,
+    this.difficulty = 1,
+  }) : board = Board(layout),
+       rng = math.Random(seed) {
+    if (quick) {
+      hide = 10;
+      remaining = 60;
+    }
+    // Distribute one collectible per district and one easy-to-find starter.
+    final starter = (seeking ? 10 : 17) * size + 12;
+    if (!board.solid(starter)) kites.add(starter);
+    for (final (x0, z0) in [(2, 2), (14, 2), (2, 14), (14, 14)]) {
+      final spots = board.open
+          .where(
+            (i) =>
+                i % size >= x0 &&
+                i % size <= x0 + 8 &&
+                i ~/ size >= z0 &&
+                i ~/ size <= z0 + 8 &&
+                !kids.any((k) => k.tile == i) &&
+                !kites.contains(i),
+          )
+          .toList();
+      kites.add(spots[rng.nextInt(spots.length)]);
+    }
+    if (kites.length < maxKites)
+      kites.add(
+        board.open.firstWhere(
+          (i) => !kites.contains(i) && !kids.any((k) => k.tile == i),
+        ),
+      );
     if (seeking) {
       seeker.face = 0;
     }
@@ -270,6 +347,47 @@ class Round {
     }
   }
 
+  void power() {
+    if (!active || frozen || powerDelay > 0) return;
+    powerTimer = seeking ? 4 : .62;
+    powerDelay = seeking ? 18 : 10;
+    if (!seeking) {
+      me.down = false;
+      peek = 0;
+    }
+    say(seeking ? 'Radar on • Check the map' : 'Dash!', seeking ? 1.8 : .62);
+    sounds.add(seeking ? 'scan' : 'dash');
+  }
+
+  void camera() {
+    if (!active || frozen) return;
+    firstPerson = !firstPerson;
+    peek = 0;
+    pitch = 0;
+    say(firstPerson ? 'First person' : 'Follow camera', .9);
+  }
+
+  void look(double dx, double dy) {
+    if (!active || frozen) return;
+    yaw += dx;
+    pitch = (pitch - dy).clamp(-.52, .61);
+  }
+
+  void collect() {
+    for (int i = 0; i < kites.length; i++) {
+      final t = kites[i], dx = me.x - t % size, dz = me.z - t ~/ size;
+      if (dx * dx + dz * dz < .34) {
+        kites.removeAt(i);
+        sounds.add('kite');
+        say(
+          kites.isEmpty ? 'All five kites!  +10' : 'Kite   $collected/5   +10',
+          1.15,
+        );
+        break;
+      }
+    }
+  }
+
   void jump() {
     if (!active || frozen || me.height > 0 || me.v > 0) return;
     me.down = false;
@@ -296,8 +414,8 @@ class Round {
             (player
                 ? 12
                 : target.down
-                ? 4.1
-                : 8.3))
+                ? 4.1 * pace
+                : 8.3 * pace))
       return false;
     return (d < 1.25 ||
             math.cos(seeker.angleTo(target) - (player ? yaw : seeker.face)) >
@@ -348,7 +466,7 @@ class Round {
       if (shortest == null || route.length < shortest.length) shortest = route;
     }
     prints = (shortest ?? []).take(9).toList();
-    scanDelay = 5.5;
+    scanDelay = [3.5, 5.5, 7.0][difficulty];
     sounds.add('scan');
     say('Follow the footprints');
   }
@@ -441,7 +559,7 @@ class Round {
       }
     }
     k.down = k.route.isEmpty;
-    follow(k, k.evade > 0 ? 1.65 : 1.98, dt);
+    follow(k, (k.evade > 0 ? 1.65 : 1.98) * (seeking ? pace : 1.0), dt);
   }
 
   void seekerAI(double dt) {
@@ -462,7 +580,7 @@ class Round {
         return;
       }
       if (s.stuck < .15) {
-        follow(s, 2.38, dt, target: prey);
+        follow(s, 2.38 * pace, dt, target: prey);
         return;
       }
     }
@@ -478,13 +596,15 @@ class Round {
         plan(s, options[rng.nextInt(options.length)]);
       }
     }
-    follow(s, chase > 0 ? 2.38 : 1.94, dt);
+    follow(s, (chase > 0 ? 2.38 : 1.94) * pace, dt);
   }
 
   void step(double dt) {
     if (!active) return;
     elapsed += dt;
     noticeTime -= dt;
+    powerTimer = math.max(0, powerTimer - dt);
+    powerDelay = math.max(0, powerDelay - dt);
     peek = math.max(0, peek - dt);
     scanDelay = math.max(0, scanDelay - dt);
     if (scanDelay < 1.5) prints.clear();
@@ -503,14 +623,19 @@ class Round {
     }
     if (!frozen) {
       yaw += turn * dt * 2.75;
-      final mag = math.sqrt(moveX * moveX + moveY * moveY);
+      final input = math.sqrt(moveX * moveX + moveY * moveY);
+      final mx = dashing && input < .15 ? 0.0 : moveX,
+          my = dashing && input < .15 ? 1.0 : moveY;
+      final mag = math.sqrt(mx * mx + my * my);
       final fast = run && !tired && mag > .05 && !me.down;
       stamina = (stamina + (fast ? -.21 : .14) * dt).clamp(0.0, 1.0);
       if (stamina <= 0) tired = true;
       if (stamina > .34) tired = false;
       final stride =
           dt *
-          (me.down
+          (dashing
+              ? 6.15
+              : me.down
               ? 1.18
               : fast
               ? 3.78
@@ -518,10 +643,11 @@ class Round {
           math.max(1, mag);
       slide(
         me,
-        (moveX * math.cos(yaw) + moveY * math.sin(yaw)) * stride,
-        (moveX * math.sin(yaw) - moveY * math.cos(yaw)) * stride,
+        (mx * math.cos(yaw) + my * math.sin(yaw)) * stride,
+        (mx * math.sin(yaw) - my * math.cos(yaw)) * stride,
       );
-      me.face = seeking || mag < .05 ? yaw : yaw + math.atan2(moveX, moveY);
+      me.face = seeking || mag < .05 ? yaw : yaw + math.atan2(mx, my);
+      collect();
       me.v -= 10.5 * dt;
       me.height = math.max(0, me.height + me.v * dt);
       if (me.height == 0) me.v = 0;
@@ -553,5 +679,9 @@ class Round {
     'lamp': lamp,
     'marks': prints,
     'time': elapsed,
+    'first': firstPerson,
+    'pitch': pitch,
+    'dash': dashing,
+    'kites': kites,
   };
 }
