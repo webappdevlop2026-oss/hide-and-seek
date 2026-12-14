@@ -1,0 +1,25 @@
+name: lukochuri
+description: A pocket game of hide and seek in a Bengali neighbourhood.
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+  flutter: ">=3.35.0"
+dependencies:
+  flutter:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/lobby.png
+    - assets/scene/
+    - assets/fonts/OFL.txt
+  fonts:
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/Roboto_400Regular.ttf
+        - asset: assets/fonts/Roboto_700Bold.ttf
+          weight: 700
